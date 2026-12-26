@@ -1,0 +1,1216 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "grow-service",
+    "version": "0.1.0",
+    "description": "Vertical Farm grow-data API (DATA_SPEC v0.7 §2–§4b). Read and log only; never actuates. Every call except /health is logged to activity_log; a write call and its log row commit in one transaction (log failure = 500 activity_log_failed, nothing saved). Errors: {\"error\":{\"code\",\"message\",\"params\"?}}; 429 adds Retry-After."
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:8790"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Liveness; says actuation: none",
+        "x-who": "none (not logged)",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        }
+      }
+    },
+    "/v1/ingest/readings": {
+      "post": {
+        "summary": "Push sensor readings (floored to the minute, mean per minute; range flag per row, pH/EC drift flag per probe)",
+        "x-who": "ingest:<device>",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{\"device_id\",\"readings\":[{\"ts_utc\",\"temp_c?\",\"rh_pct?\",\"light_lux?\",\"light_ppfd?\",\"ec_ms_cm?\",\"ph?\",\"water_temp_c?\",\"mist_pressure_bar?\",\"reservoir_level_pct?\",\"reservoir_level_l?\",\"sensor_error?\"}]}"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/ingest/frames": {
+      "post": {
+        "summary": "Register frame metadata (path relative to DATA_ROOT, sha256, setup_id?); idempotent",
+        "x-who": "ingest:<device>",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{\"device_id\",\"ts_utc\",\"path\",\"sha256\",\"setup_id?\"}"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/ingest/mist-events": {
+      "post": {
+        "summary": "Push mist/pump events",
+        "x-who": "ingest:<device>",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{\"device_id\",\"events\":[{\"kind\",\"started_at\",\"ended_at?\",\"detail?\"}]}"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/ingest/wall-events": {
+      "post": {
+        "summary": "Push wall state events",
+        "x-who": "ingest:<device>",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{\"device_id\",\"events\":[{\"ts_utc\",\"state\",\"mode?\"}]}"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/ingest/setpoints": {
+      "post": {
+        "summary": "Controller READBACK of current setpoints (nothing is written to a controller)",
+        "x-who": "ingest:<device>, controller:<device>",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{\"device_id\",\"setpoints\":[{\"setting\",\"value\",\"ts_utc?\"}]}"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/readings": {
+      "get": {
+        "summary": "Sensor rows ?device_id&since&until&limit; trainable=true reads view training_readings (row-level problems dropped, a flagged pH/EC value nulled)",
+        "x-who": "read (ahoy, botanist, trainer, models)",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/frames": {
+      "get": {
+        "summary": "Frames ?device_id&since&until; each has split + picks_allowed",
+        "x-who": "read",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/frames/{frame_id}": {
+      "get": {
+        "summary": "One frame with split and picks_allowed (false on test days)",
+        "x-who": "read",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "frame_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/mist-events": {
+      "get": {
+        "summary": "Mist events ?device_id&since",
+        "x-who": "read",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/splits": {
+      "get": {
+        "summary": "What the server reads from GROW_SPLIT_FILE ?device_id",
+        "x-who": "read",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/grow-contexts": {
+      "post": {
+        "summary": "Create a grow context (§1)",
+        "x-who": "ahoy",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{\"device_id\",\"zone_id?\",\"plant_id?\",\"species\",\"cultivar?\",\"medium?\",\"pot_size_l?\",\"started_at\",\"notes?\"}"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "List grow contexts ?device_id",
+        "x-who": "read",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/labels/drafts": {
+      "post": {
+        "summary": "Store a model_draft label; its label_id is used by POST /v1/suggestions",
+        "x-who": "model (bound version)",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{\"frame_id\",\"context_id\",\"plant_id?\",\"model_version\",\"growth_stage?\",\"answer\"}"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/actions": {
+      "post": {
+        "summary": "Log a manual action (§4); allow-list changes record the setpoint and supersede an open suggestion",
+        "x-who": "ahoy",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{\"ts_utc\",\"device_id\",\"zone_id?\",\"plant_id?\",\"action_type\",\"params?\",\"reason?\",\"label_id?\"}"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "Actions ?device_id&since",
+        "x-who": "read",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/outcomes": {
+      "post": {
+        "summary": "Store a §7a outcome row (used by the 48 h shadow comparison)",
+        "x-who": "ahoy, botanist, trainer",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{\"label_id\",\"action_id?\",\"followed\",\"window_start\",\"window_end\",\"before_frame_id\",\"after_frame_id\",\"health_before\",\"health_after\",\"issues_resolved?\",\"issues_new?\",\"in_range_pct?\",\"growth_score?\",\"scored_by\",\"reward\",\"notes?\"}"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/limits": {
+      "get": {
+        "summary": "Current limits (latest version per species/stage/setting) ?species",
+        "x-who": "read",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "summary": "New limits version (allow-list settings only)",
+        "x-who": "ahoy, botanist",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{\"species\",\"growth_stage\",\"setting\",\"min_value\",\"max_value\",\"max_step\",\"cooldown_min\",\"apply_tolerance\",\"guards?\",\"enabled?\"}"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/suggestions": {
+      "post": {
+        "summary": "Propose one change; stored as pending_approval or rejected_by_limits with the failed check",
+        "x-who": "model token bound to the ACTIVE qwen_vl version",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{\"device_id\",\"zone_id?\",\"setting\",\"proposed_value\",\"model_reason\",\"label_id\",\"frame_id\",\"prompt_sha256\",\"window_start\",\"window_end\",\"model_version\",\"batch_id\"}"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "?status&batch_id&since&device_id; pending ones carry review{frame,limit,sensor_window,check_now}",
+        "x-who": "read (models: own version only)",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/suggestions/{id}": {
+      "get": {
+        "summary": "One suggestion",
+        "x-who": "read (models: own only)",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/suggestions/{id}/events": {
+      "get": {
+        "summary": "suggestion_events history",
+        "x-who": "read (models: own only)",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/suggestions/{id}/approve": {
+      "post": {
+        "summary": "Approve; limits re-checked, 409 {check,guard,measured} on failure. Stays approved (never sent)",
+        "x-who": "ahoy",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{\"reason?\"}"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/suggestions/{id}/reject": {
+      "post": {
+        "summary": "Reject",
+        "x-who": "ahoy",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{\"reason?\"}"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/suggestions/{id}/send": {
+      "post": {
+        "summary": "Always 503 sending_disabled (GROW_CONTROLLER_SEND off by default; no integration exists)",
+        "x-who": "ahoy",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/controller/{device_id}/ack": {
+      "post": {
+        "summary": "Readback for a SENT suggestion (none exist while sending is disabled -> 409)",
+        "x-who": "controller:<device>",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "device_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{\"suggestion_id\",\"applied_value\",\"ok\",\"reason?\"}"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/devices/{device_id}/suggestions/pause": {
+      "post": {
+        "summary": "Pause: open suggestions expire, new ones are rejected_by_limits/disabled",
+        "x-who": "ahoy",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "device_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/devices/{device_id}/suggestions/resume": {
+      "post": {
+        "summary": "Resume",
+        "x-who": "ahoy",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "device_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/devices/{device_id}/status": {
+      "get": {
+        "summary": "Paused flag, current setpoints, open suggestion",
+        "x-who": "read",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "device_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/devices/{device_id}/sensor-trust": {
+      "get": {
+        "summary": "Per probe flagged/state/reason/thresholds/last calibration+check; auto_ph_dosing_allowed, auto_ec_dosing_allowed; dosing.poll_every_s=60, fail_safe_pause_after_s=900 (firmware pauses dosing while false or when unreachable >15 min)",
+        "x-who": "read; controller:<device> for its own device",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "device_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/water-use": {
+      "get": {
+        "summary": "daily_water_use rows ?device_id&since",
+        "x-who": "read",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/alerts": {
+      "get": {
+        "summary": "?open=true&device_id&kind",
+        "x-who": "ahoy",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Raise info/warn alert (growth_issue|root_check|other)",
+        "x-who": "models",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{\"device_id\",\"zone_id?\",\"kind\",\"severity\",\"message\",\"frame_id?\"}"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/alerts/{id}/ack": {
+      "post": {
+        "summary": "Ack an alert",
+        "x-who": "ahoy",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{\"note?\"}"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/activity": {
+      "get": {
+        "summary": "activity_log newest first, ?since&until&principal&outcome&route&target_id&cursor&limit(<=100); returns next_cursor",
+        "x-who": "ahoy",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/model-versions": {
+      "post": {
+        "summary": "Register a candidate (train_run_id must have a row in evals.jsonl; syncs immediately), or a base model with base=true (straight to shadow; compared against for the first promotion of its kind; never promotable)",
+        "x-who": "trainer",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{\"model_version\",\"kind\",\"adapter_path\",\"dataset_sha256?\",\"train_run_id?\",\"base?\"}"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "?kind&status",
+        "x-who": "read (not device tokens)",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/model-versions/sync": {
+      "post": {
+        "summary": "Re-read evals.jsonl now (also polled every 60 s)",
+        "x-who": "trainer, ahoy",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/model-versions/{name}/events": {
+      "get": {
+        "summary": "model_events for a version",
+        "x-who": "read (not device tokens)",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/model-versions/{name}/rollback": {
+      "post": {
+        "summary": "Emergency rollback of the active model of kind {name} (qwen_vl|yolo|patchtst)",
+        "x-who": "ahoy",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{\"reason\"}"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/shadow/suggestions": {
+      "post": {
+        "summary": "Would-be suggestion or no_change answer (omit setting/proposed_value); checked like a real one, never shown or sent; every answer counts for the 50-answer gate",
+        "x-who": "model token bound to a SHADOW version",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{\"device_id\",\"zone_id?\",\"frame_id\",\"prompt_sha256\",\"window_start\",\"window_end\",\"model_version\",\"answer\",\"setting?\",\"proposed_value?\",\"model_reason?\"}"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "?model_version&since&device_id&trainable=true (drops test-split frames at read time)",
+        "x-who": "ahoy, botanist, trainer",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/shadow/report": {
+      "get": {
+        "summary": "?model_version: agreement, refused rate, outcome score vs active (or vs base when no model is active), gate settings and missing_scores (a missing score refuses the promote line)",
+        "x-who": "ahoy, botanist, trainer",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/calibrations": {
+      "post": {
+        "summary": "Log a calibration or check; re-applies drift rules",
+        "x-who": "ahoy, botanist",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{\"device_id\",\"probe\",\"kind\",\"ts_utc\",\"reference_values\",\"measured_before?\",\"measured_after?\",\"offset_value?\",\"slope?\",\"notes?\"}"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "?device_id&probe",
+        "x-who": "read",
+        "responses": {
+          "200": {
+            "description": "JSON"
+          },
+          "4XX": {
+            "description": "{\"error\":{\"code\",\"message\",\"params?\"}}"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    }
+  }
+}
